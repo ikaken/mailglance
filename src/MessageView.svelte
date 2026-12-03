@@ -238,6 +238,8 @@
     min-height: 0;
     overflow-y: auto;
     padding: 0 16px 24px 24px;
+    /* Lets .sender react to the width of the reading pane, not the window. */
+    container-type: inline-size;
   }
   .subject-row {
     display: flex;
@@ -301,6 +303,18 @@
     color: var(--text-2);
     white-space: nowrap;
     margin: 0 4px;
+  }
+  /* Narrow pane: the date drops to its own line so the name and address keep their width. */
+  @container (max-width: 480px) {
+    .sender {
+      flex-wrap: wrap;
+    }
+    .date {
+      order: 1;
+      flex-basis: 100%;
+      margin: 0;
+      padding-left: 52px;
+    }
   }
   .star.on {
     color: var(--star);
