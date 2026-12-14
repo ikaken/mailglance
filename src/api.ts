@@ -5,10 +5,39 @@ export interface AccountConfig {
   favorites: string[];
 }
 
+export interface ChatAccountConfig {
+  email: string;
+}
+
 export interface AppInfo {
   configured: boolean;
   client_id: string;
   accounts: AccountConfig[];
+  chat_accounts: ChatAccountConfig[];
+}
+
+export interface ChatSpace {
+  name: string;
+  title: string;
+  kind: "space" | "dm";
+  last_active: number;
+}
+
+export interface ChatMessage {
+  name: string;
+  time: number;
+  sender: string;
+  sender_id: string;
+  text: string;
+  formatted_text: string;
+  mentions: Record<string, string>;
+  thread: string;
+  attachments: number;
+}
+
+export interface ChatPage {
+  messages: ChatMessage[];
+  next_page_token: string | null;
 }
 
 export interface Label {
@@ -58,6 +87,12 @@ export const api = {
   addAccount: () => invoke<string>("add_account"),
   reconnectAccount: (email: string) => invoke<string>("reconnect_account", { email }),
   removeAccount: (email: string) => invoke<void>("remove_account", { email }),
+  addChatAccount: () => invoke<string>("add_chat_account"),
+  reconnectChatAccount: (email: string) => invoke<string>("reconnect_chat_account", { email }),
+  removeChatAccount: (email: string) => invoke<void>("remove_chat_account", { email }),
+  chatSpaces: (email: string) => invoke<ChatSpace[]>("chat_spaces", { email }),
+  chatMessages: (email: string, space: string, pageToken?: string) =>
+    invoke<ChatPage>("chat_messages", { email, space, pageToken: pageToken ?? null }),
   setFavorite: (email: string, labelId: string, on: boolean) =>
     invoke<void>("set_favorite", { email, labelId, on }),
   cachedLabels: (email: string) => invoke<Label[]>("cached_labels", { email }),

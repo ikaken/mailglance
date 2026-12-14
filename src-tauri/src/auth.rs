@@ -15,7 +15,11 @@ use crate::error::{Error, Result};
 const AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 /// Read plus label changes (mark as read). Restricted scope.
-const SCOPE: &str = "https://www.googleapis.com/auth/gmail.modify";
+pub const GMAIL_SCOPE: &str = "https://www.googleapis.com/auth/gmail.modify";
+/// Read-only Google Chat access (spaces, members for DM names, messages) plus the account's email.
+pub const CHAT_SCOPE: &str = "https://www.googleapis.com/auth/chat.spaces.readonly \
+https://www.googleapis.com/auth/chat.messages.readonly \
+https://www.googleapis.com/auth/chat.memberships.readonly email";
 const KEYRING_SERVICE: &str = "mailglance";
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
 
@@ -47,6 +51,7 @@ pub async fn authorize(
     http: &reqwest::Client,
     client_id: &str,
     client_secret: &str,
+    scope: &str,
     login_hint: Option<&str>,
     open: impl FnOnce(&str) -> Result<()>,
 ) -> Result<Tokens> {
@@ -62,7 +67,7 @@ pub async fn authorize(
             ("client_id", client_id),
             ("redirect_uri", &redirect_uri),
             ("response_type", "code"),
-            ("scope", SCOPE),
+            ("scope", scope),
             ("code_challenge", &challenge),
             ("code_challenge_method", "S256"),
             ("state", &state),

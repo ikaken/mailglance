@@ -14,6 +14,14 @@ pub struct Config {
     pub client_secret: String,
     #[serde(default)]
     pub accounts: Vec<AccountConfig>,
+    /// Google Chat accounts; signed in separately from the Gmail accounts.
+    #[serde(default)]
+    pub chat_accounts: Vec<ChatAccountConfig>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct ChatAccountConfig {
+    pub email: String,
 }
 
 #[derive(Serialize, Deserialize, Clone)]

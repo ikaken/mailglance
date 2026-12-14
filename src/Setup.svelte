@@ -63,6 +63,44 @@
     }
   }
 
+  async function addChat() {
+    error = message = "";
+    busy = true;
+    try {
+      const email = await api.addChatAccount();
+      message = `チャット：${email} を追加しました。`;
+      await store.loadInfo();
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function reconnectChat(account: string) {
+    error = message = "";
+    busy = true;
+    try {
+      const email = await api.reconnectChatAccount(account);
+      message = `チャット：${email} に再ログインしました。`;
+    } catch (e) {
+      error = errorText(e);
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function removeChat(email: string) {
+    if (!confirm(`チャット：${email} をこのアプリから削除しますか？（チャットの内容は消えません）`)) return;
+    try {
+      await api.removeChatAccount(email);
+      if (store.chatEmail === email) store.chatEmail = null;
+      await store.loadInfo();
+    } catch (e) {
+      error = errorText(e);
+    }
+  }
+
   const shortcuts: [string, string][] = [
     ["j / k", "次（古い）/ 前（新しい）のメール"],
     ["o / Enter", "メールを開く"],
@@ -133,9 +171,34 @@
         <li class="hint">まだアカウントがありません。</li>
       {/each}
     </ul>
-    <button class="pill-btn filled" onclick={addAccount} disabled={!info.configured || busy}>
+    <div class="add-row">
+      <button class="pill-btn filled" onclick={addAccount} disabled={!info.configured || busy}>
       <Icon name="add" size={18} />{busy ? "ブラウザでログインしてください…" : "Gmail アカウントを追加"}
     </button>
+    <button class="pill-btn filled" onclick={addChat} disabled={!info.configured || busy}>
+      <Icon name="add" size={18} />Google チャットアカウントを追加
+    </button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Google チャットアカウント</h2>
+    <p class="hint">
+      チャットを読むアカウントです（読み取り専用）。Gmail とは別にログインします。Google Cloud で「Google Chat API」を
+      有効にし、Chat アプリの構成を済ませておく必要があります。Google Workspace のアカウントで使えます。
+    </p>
+    <ul>
+      {#each info.chat_accounts as a (a.email)}
+        <li>
+          <span class="avatar" style:background={avatarColor(a.email)}><Icon name="chat" size={18} /></span>
+          <span class="email">{a.email}</span>
+          <button class="pill-btn" disabled={!info.configured || busy} onclick={() => reconnectChat(a.email)}>再ログイン</button>
+          <button class="icon-btn" title="削除" onclick={() => removeChat(a.email)}><Icon name="delete" /></button>
+        </li>
+      {:else}
+        <li class="hint">まだチャットアカウントがありません。</li>
+      {/each}
+    </ul>
   </section>
 
   <section>
@@ -210,6 +273,11 @@
     padding: 16px 20px;
     margin-bottom: 16px;
     background: var(--card);
+  }
+  .add-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
   .update-row {
     display: flex;

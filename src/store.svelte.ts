@@ -47,6 +47,8 @@ function loadSplitMode(): SplitMode {
 class Store {
   info = $state<AppInfo | null>(null);
   showSettings = $state(false);
+  /** Chat account being shown instead of the mailbox, if any. */
+  chatEmail = $state<string | null>(null);
   current = $state("");
   labels = $state<Record<string, Label[]>>({});
   view = $state<View>(INBOX);
@@ -121,7 +123,13 @@ class Store {
     }
   }
 
+  openChat(email: string) {
+    this.chatEmail = email;
+    this.showSettings = false;
+  }
+
   async switchAccount(email: string) {
+    this.chatEmail = null;
     this.current = email;
     this.showSettings = false;
     this.labels[email] = await api.cachedLabels(email).catch(() => []);
