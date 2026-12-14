@@ -1,5 +1,6 @@
 mod auth;
 mod body;
+mod chat;
 mod cache;
 mod compose;
 mod config;
@@ -19,7 +20,7 @@ use tauri::{AppHandle, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 
 use cache::{Cache, LabelRow, Summary};
-use config::{AccountConfig, Config};
+use config::{AccountConfig, ChatAccountConfig, Config};
 use error::{Error, Result};
 use gmail::Gmail;
 use quota::Quota;
@@ -99,6 +100,7 @@ struct AppInfo {
     configured: bool,
     client_id: String,
     accounts: Vec<AccountConfig>,
+    chat_accounts: Vec<ChatAccountConfig>,
 }
 
 #[derive(Deserialize)]
@@ -142,6 +144,7 @@ fn app_info(state: State<'_, AppState>) -> AppInfo {
         configured: !c.client_id.is_empty() && !c.client_secret.is_empty(),
         client_id: c.client_id.clone(),
         accounts: c.accounts.clone(),
+        chat_accounts: c.chat_accounts.clone(),
     }
 }
 
@@ -169,7 +172,7 @@ async fn reconnect_account(app: AppHandle, state: State<'_, AppState>, email: St
 
 async fn sign_in(app: AppHandle, state: State<'_, AppState>, hint: Option<&str>) -> Result<String> {
     let (id, secret) = state.client()?;
-    let tokens = auth::authorize(&state.http, &id, &secret, hint, |url| {
+    let tokens = auth::authorize(&state.http, &id, &secret, auth::GMAIL_SCOPE, hint, |url| {
         app.opener()
             .open_url(url, None::<&str>)
             .map_err(|e| Error::new(e.to_string()))
@@ -224,6 +227,111 @@ fn remove_account(app: AppHandle, state: State<'_, AppState>, email: String) -> 
     }
     let _ = std::fs::remove_dir_all(links::gmail_webview_dir(&state.dir, &email));
     Ok(())
+}
+
+/// Keyring name of a Chat account's refresh token (kept apart from the Gmail one).
+fn chat_key(email: &str) -> String {
+    format!("chat:{email}")
+}
+
+#[derive(Deserialize)]
+struct UserInfo {
+    email: String,
+}
+
+#[tauri::command]
+async fn add_chat_account(app: AppHandle, state: State<'_, AppState>) -> Result<String> {
+    chat_sign_in(app, state, None).await
+}
+
+#[tauri::command]
+async fn reconnect_chat_account(app: AppHandle, state: State<'_, AppState>, email: String) -> Result<String> {
+    chat_sign_in(app, state, Some(email.as_str())).await
+}
+
+async fn chat_sign_in(app: AppHandle, state: State<'_, AppState>, hint: Option<&str>) -> Result<String> {
+    let (id, secret) = state.client()?;
+    let tokens = auth::authorize(&state.http, &id, &secret, auth::CHAT_SCOPE, hint, |url| {
+        app.opener()
+            .open_url(url, None::<&str>)
+            .map_err(|e| Error::new(e.to_string()))
+    })
+    .await?;
+    let refresh = tokens
+        .refresh_token
+        .ok_or_else(|| Error::new("リフレッシュトークンを受け取れませんでした。"))?;
+    let info: UserInfo = state
+        .http
+        .get("https://openidconnect.googleapis.com/v1/userinfo")
+        .bearer_auth(&tokens.access_token)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let email = info.email;
+    if let Some(hint) = hint
+        && !email.eq_ignore_ascii_case(hint)
+    {
+        return Err(Error::new(format!(
+            "{hint} ではなく {email} でログインされました。{hint} を選んでやり直してください。"
+        )));
+    }
+    auth::save_refresh_token(&chat_key(&email), &refresh)?;
+    let mut c = state.config.lock().unwrap();
+    if !c.chat_accounts.iter().any(|a| a.email == email) {
+        c.chat_accounts.push(ChatAccountConfig { email: email.clone() });
+    }
+    c.save(&state.config_path())?;
+    Ok(email)
+}
+
+#[tauri::command]
+fn remove_chat_account(state: State<'_, AppState>, email: String) -> Result<()> {
+    let mut c = state.config.lock().unwrap();
+    c.chat_accounts.retain(|a| a.email != email);
+    c.save(&state.config_path())?;
+    auth::delete_refresh_token(&chat_key(&email));
+    Ok(())
+}
+
+/// A fresh access token for a registered Chat account (they are cheap, so not cached).
+async fn chat_token(state: &AppState, email: &str) -> Result<String> {
+    if !state.config.lock().unwrap().chat_accounts.iter().any(|a| a.email == email) {
+        return Err(Error::new(format!("チャットアカウント {email} は登録されていません。")));
+    }
+    let (id, secret) = state.client()?;
+    let refresh = auth::load_refresh_token(&chat_key(email))?;
+    Ok(auth::refresh(&state.http, &id, &secret, &refresh).await?.access_token)
+}
+
+#[tauri::command]
+async fn chat_spaces(state: State<'_, AppState>, email: String) -> Result<Vec<chat::Space>> {
+    let token = chat_token(&state, &email).await?;
+    chat::Chat { http: &state.http, token }.spaces().await
+}
+
+#[derive(Serialize)]
+struct ChatPage {
+    messages: Vec<chat::ChatMessage>,
+    next_page_token: Option<String>,
+}
+
+#[tauri::command]
+async fn chat_messages(
+    state: State<'_, AppState>,
+    email: String,
+    space: String,
+    page_token: Option<String>,
+) -> Result<ChatPage> {
+    if !space.starts_with("spaces/") || space.contains("..") {
+        return Err(Error::new("不正なスペース名です。"));
+    }
+    let token = chat_token(&state, &email).await?;
+    let page = chat::Chat { http: &state.http, token }
+        .messages(&space, page_token.as_deref())
+        .await?;
+    Ok(ChatPage { messages: page.messages, next_page_token: page.next_page_token })
 }
 
 #[tauri::command]
@@ -572,6 +680,11 @@ pub fn run() {
             add_account,
             reconnect_account,
             remove_account,
+            add_chat_account,
+            reconnect_chat_account,
+            remove_chat_account,
+            chat_spaces,
+            chat_messages,
             set_favorite,
             cached_labels,
             refresh_labels,

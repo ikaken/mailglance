@@ -3,6 +3,7 @@
   import { avatarColor } from "./api";
   import Icon from "./Icon.svelte";
   import MessageList from "./MessageList.svelte";
+  import ChatView from "./ChatView.svelte";
   import MessageView from "./MessageView.svelte";
   import Setup from "./Setup.svelte";
   import Sidebar from "./Sidebar.svelte";
@@ -206,13 +207,13 @@
       </div>
     </header>
 
-    <div class="main">
+    <div class="main" class:chat={!!store.chatEmail}>
       <nav class="accounts" aria-label="アカウント">
         {#each store.info.accounts as a (a.email)}
           {@const n = store.unreadOf(a.email, "INBOX")}
           <button
             class="account"
-            class:active={a.email === store.current}
+            class:active={!store.chatEmail && a.email === store.current}
             title={a.email}
             onclick={() => store.switchAccount(a.email)}
           >
@@ -220,13 +221,27 @@
             {#if n > 0}<span class="badge">{n > 999 ? "999+" : n}</span>{/if}
           </button>
         {/each}
-        <button class="icon-btn add" title="Gmail アカウントを追加" onclick={() => (store.showSettings = true)}>
+        {#each store.info.chat_accounts as c (c.email)}
+          <button
+            class="account"
+            class:active={store.chatEmail === c.email}
+            title="チャット：{c.email}"
+            onclick={() => store.openChat(c.email)}
+          >
+            <span class="avatar" style:background={avatarColor(c.email)}><Icon name="chat" size={20} /></span>
+          </button>
+        {/each}
+        <button class="icon-btn add" title="アカウントを追加" onclick={() => (store.showSettings = true)}>
           <Icon name="add" size={24} />
         </button>
       </nav>
 
-      <Sidebar />
-      {#if !store.sidebarCollapsed}
+      {#if store.chatEmail}
+        <div></div>
+      {:else}
+        <Sidebar />
+      {/if}
+      {#if !store.sidebarCollapsed && !store.chatEmail}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div
           class="resizer"
@@ -239,6 +254,8 @@
       <main class="card">
         {#if store.showSettings}
           <div class="settings-scroll"><Setup /></div>
+        {:else if store.chatEmail}
+          {#key store.chatEmail}<ChatView email={store.chatEmail} />{/key}
         {:else if store.splitPane}
           <div
             class="split {store.splitMode}"
@@ -392,6 +409,9 @@
     grid-template-columns: 64px auto minmax(0, 1fr);
     min-height: 0;
     position: relative;
+  }
+  .main.chat {
+    grid-template-columns: 64px 16px minmax(0, 1fr);
   }
   .resizer {
     position: absolute;
